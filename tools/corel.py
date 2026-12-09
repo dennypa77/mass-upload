@@ -1224,7 +1224,7 @@ def kerjakan_stiker(sambungan, cfg, pengaturan, baris, demo=False):
                    cfg=cfg, folder_uji=folder_uji, param=param)
 
 
-def cek_folder(folder, sku=None):
+def cek_folder(folder, sku=None, ekstensi=EKSTENSI_GAMBAR):
     """Hitung gambar di `folder` (tidak rekursif). Kembalikan (total, pesan).
 
     `sku` (dari kiriman Garapan) -> sebut juga SKU yang belum punya gambar dan berkas
@@ -1236,7 +1236,7 @@ def cek_folder(folder, sku=None):
     nama = set()
     for n in os.listdir(folder):
         e = os.path.splitext(n)[1].lower()
-        if e in EKSTENSI_GAMBAR and os.path.isfile(os.path.join(folder, n)):
+        if e in ekstensi and os.path.isfile(os.path.join(folder, n)):
             per_ext[e] = per_ext.get(e, 0) + 1
             nama.add(os.path.splitext(n)[0].upper())
     total = sum(per_ext.values())
@@ -1268,12 +1268,15 @@ def kerjakan_cek(sambungan, baris, demo=False):
         except ValueError:
             param = {}
     folder = str(baris.get('folder_path') or '').strip()
+    hanya_cdr = param.get('format') == 'cdr'
+    ekstensi = ('.cdr',) if hanya_cdr else EKSTENSI_GAMBAR
     try:
-        total, pesan = cek_folder(folder, param.get('sku'))
+        total, pesan = cek_folder(folder, param.get('sku'), ekstensi)
     except (ValueError, OSError) as e:
         print('[corel] {} GAGAL: {}'.format(tanda, e))
         if not demo:
-            lapor(sambungan, baris['id'], 'gagal', str(e))
+            lapor(sambungan, baris['id'], 'gagal', str(e),
+                  parameter=dict(param, hasil_format='cdr') if hanya_cdr else None)
         return
     print('[corel] {} {}: {}'.format(tanda, folder, pesan))
     if not demo:
@@ -1282,9 +1285,11 @@ def kerjakan_cek(sambungan, baris, demo=False):
         kirim = None
         if param.get('sku') and os.path.isdir(folder):
             ada = {os.path.splitext(n)[0].upper() for n in os.listdir(folder)
-                   if n.lower().endswith(EKSTENSI_GAMBAR)}
+                   if n.lower().endswith(ekstensi) and os.path.isfile(os.path.join(folder, n))}
             kirim = dict(param, kurang=[str(x).strip() for x in param['sku']
                                         if str(x).strip() and str(x).strip().upper() not in ada])
+        if hanya_cdr:
+            kirim = dict(kirim or param, hasil_format='cdr')
         lapor(sambungan, baris['id'], 'berhasil', pesan, total, parameter=kirim)
 
 
