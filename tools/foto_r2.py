@@ -83,7 +83,7 @@ def _tambah_pesan(sambungan, id_baris, tambahan):
                 {'pesan': (lama + ' · ' + tambahan)[:2000]}, prefer='return=minimal')
 
 
-def setelah_foto(sambungan, inti, cfg, baris, folder_hasil):
+def setelah_foto(sambungan, inti, cfg, baris, folder_hasil, *, baru=None, toko=(), jumlah_baru=0):
     """Unggah folder hasil satu pekerjaan foto ke R2 dan catat hasilnya di antrean.
 
     Tidak pernah melempar galat: foto sudah jadi di PC, jadi kegagalan unggah
@@ -96,6 +96,8 @@ def setelah_foto(sambungan, inti, cfg, baris, folder_hasil):
             raise RuntimeError('folder hasil tidak ada: ' + folder_hasil)
         skus = sku_di_folder(folder_hasil)
         if not skus:
+            if baru is not None:
+                raise RuntimeError('foto varian untuk mengenali SKU belum tersedia')
             # Hanya sampul (foto1/2/3.png): unggah.py mengenali sampul dari SKU foto VARIAN di
             # folder yang sama (seri → nama <PREFIX>-<KODE>-utamaN). Sampul ditahan di PC dan
             # ikut terunggah saat Foto Varian produk ini selesai (folder hasil yang sama).
@@ -132,8 +134,27 @@ def setelah_foto(sambungan, inti, cfg, baris, folder_hasil):
             print('[r2] {} SKU baru dari katalog ERP digabung ke data/sku.csv'.format(ditambah))
         import unggah
         print('[r2] mengunggah {} ke R2 …'.format(folder_hasil))
-        hasil = unggah.proses(inti, cfg, folder_hasil, push=True)
-        if hasil.get('ok'):
+        temuan_baru = None
+        if baru is not None:
+            if inti.mode_penyimpanan(cfg) != 'r2':
+                raise RuntimeError('penyimpanan aktif untuk pembuatan ulang harus R2')
+            temuan, _, _, _ = unggah.deteksi(inti, cfg, folder_hasil)
+            temuan_baru = [t for t in temuan
+                           if t['toko'] in toko
+                           and os.path.normcase(os.path.abspath(t['sumber'])) in baru]
+            if (not jumlah_baru or len(temuan_baru) != jumlah_baru
+                    or {t['toko'] for t in temuan_baru} != set(toko)):
+                raise RuntimeError('{} dari {} foto baru dikenali di toko tujuan'.format(
+                    len(temuan_baru), jumlah_baru))
+        hasil = unggah.proses(inti, cfg, folder_hasil, push=True, paksa=baru is not None,
+                              temuan_pilihan=temuan_baru)
+        if baru is not None:
+            if not hasil.get('ok') or hasil.get('terkirim') != jumlah_baru:
+                raise RuntimeError('{} dari {} foto baru terunggah'.format(
+                    hasil.get('terkirim', 0), jumlah_baru))
+            catat_indeks(sambungan, inti, cfg, folder_hasil, temuan_pilihan=temuan_baru)
+            catatan = 'R2: pembuatan ulang selesai ({} foto)'.format(jumlah_baru)
+        elif hasil.get('ok'):
             catatan = 'R2: {} foto dikenali, {} terunggah'.format(
                 hasil.get('foto', 0), hasil.get('terkirim', 0))
             try:
@@ -151,7 +172,7 @@ def setelah_foto(sambungan, inti, cfg, baris, folder_hasil):
     return catatan
 
 
-def catat_indeks(sambungan, inti, cfg, folder_hasil):
+def catat_indeks(sambungan, inti, cfg, folder_hasil, *, temuan_pilihan=None):
     """Catat foto yang baru terunggah ke indeks foto Konsol di ERP (rnd_listing_foto), lalu
     segarkan tampilan folder (rnd_listing_segarkan_kesiapan).
 
@@ -161,7 +182,9 @@ def catat_indeks(sambungan, inti, cfg, folder_hasil):
     di erp-frontend/src/lib/server/rnd/listing/manifest.ts.
     """
     import unggah
-    temuan, _, _, _ = unggah.deteksi(inti, cfg, folder_hasil)
+    temuan = temuan_pilihan
+    if temuan is None:
+        temuan, _, _, _ = unggah.deteksi(inti, cfg, folder_hasil)
     domain = str(((cfg.get('penyimpanan') or {}).get('r2') or {}).get('domain') or '').rstrip('/')
     baris = []
     for t in temuan:

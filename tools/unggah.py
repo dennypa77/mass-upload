@@ -537,7 +537,7 @@ def _sudah_tersalin(inti, sumber, tujuan):
         return False
 
 
-def proses(inti, cfg, folder, push=True, lapor=None, paksa=False):
+def proses(inti, cfg, folder, push=True, lapor=None, paksa=False, *, temuan_pilihan=None):
     """Proses satu folder produk.
 
     lapor(tahap, selesai, total) dipanggil untuk memperbarui progress bar.
@@ -547,7 +547,10 @@ def proses(inti, cfg, folder, push=True, lapor=None, paksa=False):
         if lapor:
             lapor(tahap, n, total)
 
-    temuan, tanpa_seri, tak_dikenal, survei = deteksi(inti, cfg, folder)
+    if temuan_pilihan is None:
+        temuan, tanpa_seri, tak_dikenal, survei = deteksi(inti, cfg, folder)
+    else:
+        temuan, tanpa_seri, tak_dikenal, survei = temuan_pilihan, [], [], []
     if not temuan:
         jelaskan_gagal(cfg, folder, survei, tak_dikenal)
         return {'ok': False, 'alasan': 'tidak ada foto yang dikenali', 'foto': 0}

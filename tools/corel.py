@@ -208,7 +208,7 @@ def susun_perintah(baris, folder_desain, pengaturan, berkas_hasil, template=''):
         # tidak dilaporkan sebagai "setelan tak dikenal" - peringatan yang
         # benar bentuknya tapi salah sasaran, dan membuat peringatan yang
         # SUNGGUHAN (salah ketik nama setelan) tenggelam di antaranya.
-        if k in ('mode', 'keluar', 'unduh', 'set', 'uji') or k.startswith('pratinjau'):
+        if k in ('mode', 'keluar', 'unduh', 'set', 'uji', 'timpa_foto', 'ulang_foto_id') or k.startswith('pratinjau'):
             continue
         if k not in SETELAN_SAH:
             dibuang.append(k)
@@ -625,6 +625,16 @@ def isi_folder(akar):
     return hasil
 
 
+def keadaan_foto(folder):
+    """Sidik waktu tulis foto hasil macro untuk membedakan foto baru dan lama."""
+    hasil = {}
+    for p in isi_folder(folder):
+        if os.path.splitext(p)[1].lower() in ('.png', '.jpg', '.jpeg'):
+            st = os.stat(p)
+            hasil[os.path.normcase(os.path.abspath(p))] = (st.st_mtime_ns, st.st_size)
+    return hasil
+
+
 def hitung_template(folder, jenis, nomor=0):
     """Berapa template toko di folder itu untuk modul ini.
 
@@ -645,14 +655,13 @@ def hitung_template(folder, jenis, nomor=0):
     n = 0
     try:
         for b in os.listdir(folder):
-            nama = b.lower()
-            if not nama.endswith('.cdr') or not nama.startswith('toko'):
+            nama, ekstensi = os.path.splitext(b.lower())
+            if ekstensi not in ('.cdr', '.png', '.jpg', '.jpeg') or not nama.startswith('toko'):
                 continue
-            bundle = nama[:-4].endswith('-bundle')
+            bundle = nama.endswith('-bundle')
             utama = '-utama' in nama
-            # `nomor` = setelan SampulKe: modul Foto Utama 2 hanya memakai
-            # -utama2.cdr, jadi -utama1.cdr tidak boleh ikut jadi penyebut.
-            sesuai = utama and (not nomor or nama[:-4].endswith('-utama' + str(nomor)))
+            # SampulKe memilih nomor template supaya hasil dua modul dihitung terpisah.
+            sesuai = utama and (not nomor or nama.endswith('-utama' + str(nomor)))
             cocok = {'varian': not utama and not bundle,
                      'sampul': sesuai,
                      'bundle': bundle}.get(jenis, False)
@@ -1474,6 +1483,9 @@ def kerjakan(sambungan, cfg, pengaturan, baris, demo=False):
     else:
         # Foto sampul biasa: satu berkas per template -utama.
         total = hitung_template(folder_tpl, 'sampul')
+    folder_hasil = os.path.join(keluaran, os.path.basename(os.path.normpath(folder)))
+    toko_ulang = param.get('timpa_foto') or []
+    foto_sebelum = keadaan_foto(folder_hasil) if toko_ulang else {}
     sebelum = isi_folder(keluaran)
 
     mulai = time.time()
@@ -1495,10 +1507,21 @@ def kerjakan(sambungan, cfg, pengaturan, baris, demo=False):
 
     # Foto yang jadi langsung diunggah ke R2 (Konsol membaca bucket itu, bukan Drive) -
     # tools/foto_r2.py. Macro menulis ke <keluaran>\<nama folder desain>\tokoN\.
-    if not folder_uji and not galat and urai_hasil(teks).get('ok') == '1':
+    hasil = urai_hasil(teks)
+    if not folder_uji and not galat and hasil.get('ok') == '1':
         import foto_r2
-        foto_r2.setelah_foto(sambungan, inti, cfg, baris,
-                             os.path.join(keluaran, os.path.basename(os.path.normpath(folder))))
+        if toko_ulang:
+            baru = {p for p, keadaan in keadaan_foto(folder_hasil).items()
+                    if foto_sebelum.get(p) != keadaan}
+            jumlah_baru = int(hasil.get('jadi') or 0)
+            if int(hasil.get('gagal') or 0):
+                foto_r2._tambah_pesan(sambungan, baris['id'],
+                                     'unggah R2 GAGAL: sebagian foto gagal dibuat ulang')
+                return
+            foto_r2.setelah_foto(sambungan, inti, cfg, baris, folder_hasil,
+                                 baru=baru, toko=toko_ulang, jumlah_baru=jumlah_baru)
+        else:
+            foto_r2.setelah_foto(sambungan, inti, cfg, baris, folder_hasil)
 
 
 def sekali_putaran(sambungan, cfg, pengaturan, batas=None, demo=False):
