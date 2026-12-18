@@ -9,6 +9,18 @@ from pathlib import Path
 import corel
 
 
+def muat_config(jalur):
+    config = json.loads(jalur.read_text(encoding='utf-8-sig'))
+    erp = config.get('erp') or {}
+    sambungan = {
+        'url': str(erp.get('url') or '').rstrip('/'),
+        'rahasia': str(erp.get('jwt_secret') or ''),
+    }
+    if not all(sambungan.values()):
+        raise ValueError('Pengaturan ERP belum lengkap di berkas lokal.')
+    return config, sambungan
+
+
 def cek_folder_bersama(sambungan, akar):
     folder_bahan = Path(akar)
     if not folder_bahan.parent.is_dir():
@@ -44,14 +56,10 @@ def main():
     parser.add_argument('--cek-folder', action='store_true', help='Proses cek folder di Drive bersama.')
     args = parser.parse_args()
 
-    config = json.loads(args.config.read_text(encoding='utf-8-sig'))
-    erp = config.get('erp') or {}
-    sambungan = {
-        'url': str(erp.get('url') or '').rstrip('/'),
-        'rahasia': str(erp.get('jwt_secret') or ''),
-    }
-    if not all(sambungan.values()):
-        parser.error('Pengaturan ERP belum lengkap di berkas lokal.')
+    try:
+        _, sambungan = muat_config(args.config)
+    except ValueError as error:
+        parser.error(str(error))
 
     # Kunci download dipisahkan dari kunci CorelDRAW. PC pembuat foto tetap
     # bebas mengambil job sambil Drive menyinkronkan bahan dari PC ini.
