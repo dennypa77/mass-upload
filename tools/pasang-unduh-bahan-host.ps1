@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $configPath = (Resolve-Path -LiteralPath $Config).Path
 $worker = Join-Path $PSScriptRoot 'unduh_bahan_host.py'
-$python = (Get-Command python -CommandType Application).Source
+$python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
 $directory = Join-Path $env:LOCALAPPDATA 'HOG\Unduh Bahan Desain Host'
 New-Item -ItemType Directory -Path $directory -Force | Out-Null
 $log = Join-Path $directory 'worker.log'
@@ -22,7 +22,7 @@ $workerArg = Quote-PowerShell $worker
 $configArg = Quote-PowerShell $configPath
 $pythonArg = Quote-PowerShell $python
 $logArg = Quote-PowerShell $log
-$command = "& $pythonArg -u $workerArg --config $configArg --pantau *>> $logArg; exit " + '$LASTEXITCODE'
+$command = '$ErrorActionPreference = ''Stop''; ' + "& $pythonArg -u $workerArg --config $configArg --pantau *>> $logArg; exit " + '$LASTEXITCODE'
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $encoded" -WorkingDirectory $PSScriptRoot
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
