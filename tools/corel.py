@@ -1063,7 +1063,7 @@ def akar_bahan_erp(sambungan, cadangan):
 
 
 def sinkron_bahan_ai(sambungan, akar, demo=False):
-    """Unduh gambar AI yang baru selesai ke folder bahan. Kembalikan jumlah berkas ditulis."""
+    """Unduh bahan produk yang mendapat giliran Desain Host."""
     if not akar:
         return 0
     induk = os.path.dirname(akar.rstrip('\\/')) or akar
@@ -1075,32 +1075,22 @@ def sinkron_bahan_ai(sambungan, akar, demo=False):
         return 0
     kode, data = erp.panggil(
         sambungan, 'GET',
-        'rnd_garapan_gambar?status=in.(selesai,gagal)&diunduh_at=is.null'
-        '&order=dibuat_at.asc&limit=100'
-        '&select=id,garapan_id,sku,status,object_key,url_unduh,rnd_garapan(lini_produk,blok_no)')
+        'rnd_host_bahan_unduhan?or=(status.eq.gagal,url_unduh.not.is.null)'
+        '&order=dibuat_at.asc,id.asc&limit=100'
+        '&select=id,sku,status,object_key,url_unduh,rnd_garapan')
     if kode >= 300:
-        # Kolom belum ada (migrasi 032 belum dipasang di DB ini): diam setelah sekali lapor.
         if not _peringatan_bahan['kolom']:
-            print('[bahan] antrean gambar AI belum siap di DB ini ({}).'.format(kode))
+            print('[bahan] antrean bahan Desain Host belum tersedia ({}). '
+                  'Periksa migrasi ERP 120.'.format(kode))
             _peringatan_bahan['kolom'] = True
         return 0
     if not data:
         return 0
 
-    # Satu pekerjaan per SKU yang menentukan berkas: yang SELESAI terbaru (urutan dibuat_at
-    # naik), atau yang gagal kalau tidak ada yang selesai. Sisanya ikut ditandai.
-    terbaru = {}
-    for j in data:
-        lama = terbaru.get(j['garapan_id'])
-        if j.get('status') == 'selesai' or not lama or lama.get('status') != 'selesai':
-            terbaru[j['garapan_id']] = j
     ditulis = 0
     selesai_ids = []
     produk = {}
     for j in data:
-        if terbaru[j['garapan_id']] is not j:
-            selesai_ids.append(j['id'])
-            continue
         g = j.get('rnd_garapan') or {}
         try:
             folder, nama, sku = folder_bahan(akar, j.get('object_key'))
