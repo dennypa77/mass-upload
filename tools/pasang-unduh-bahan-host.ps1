@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
-    [string]$Config
+    [string]$Config,
+    [switch]$CekFolder
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,13 +23,18 @@ $workerArg = Quote-PowerShell $worker
 $configArg = Quote-PowerShell $configPath
 $pythonArg = Quote-PowerShell $python
 $logArg = Quote-PowerShell $log
-$command = '$ErrorActionPreference = ''Stop''; ' + "& $pythonArg -u $workerArg --config $configArg --pantau *>> $logArg; exit " + '$LASTEXITCODE'
+$opsiCek = if ($CekFolder) { ' --cek-folder' } else { '' }
+$command = '$ErrorActionPreference = ''Stop''; ' + "& $pythonArg -u $workerArg --config $configArg --pantau$opsiCek *>> $logArg; exit " + '$LASTEXITCODE'
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $encoded" -WorkingDirectory $PSScriptRoot
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -Hidden -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
 $name = 'HOG - Unduh Bahan Desain Host'
+$lama = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+if ($lama.State -eq 'Running') {
+    Stop-ScheduledTask -TaskName $name
+}
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName $name
 Write-Output "Pengambil bahan dijalankan. Log berada di $log"

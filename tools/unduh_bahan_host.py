@@ -9,10 +9,39 @@ from pathlib import Path
 import corel
 
 
+def cek_folder_bersama(sambungan, akar):
+    folder_bahan = Path(akar)
+    if not folder_bahan.parent.is_dir():
+        return 0
+    kode, antrean = corel.erp.panggil(
+        sambungan, 'GET',
+        f'{corel.TABEL}?pekerjaan=eq.cek'
+        f'&or=(status.eq.menunggu,and(status.eq.berjalan,diambil_oleh.eq.{corel.NAMA_PC}))'
+        '&order=dibuat_at.asc,id.asc&limit=100',
+    )
+    if kode >= 300:
+        raise RuntimeError(f'Antrean cek folder tidak dapat dibaca (HTTP {kode}).')
+
+    jumlah = 0
+    for baris in antrean:
+        folder = Path(baris['folder_path'] or '')
+        parameter = baris.get('parameter')
+        hanya_cdr = isinstance(parameter, dict) and parameter.get('format') == 'cdr'
+        batas = folder_bahan.parent if hanya_cdr else folder_bahan
+        if folder == batas or '..' in folder.parts or not folder.is_relative_to(batas) or not folder.parent.is_dir():
+            continue
+        pekerjaan = baris if baris['status'] == 'berjalan' else corel.klaim(sambungan, baris)
+        if pekerjaan:
+            corel.kerjakan_cek(sambungan, pekerjaan)
+            jumlah += 1
+    return jumlah
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, required=True, help='Berkas data/lokal.json milik PC.')
     parser.add_argument('--pantau', action='store_true', help='Terus pantau antrean bahan Desain Host.')
+    parser.add_argument('--cek-folder', action='store_true', help='Proses cek folder di Drive bersama.')
     args = parser.parse_args()
 
     config = json.loads(args.config.read_text(encoding='utf-8-sig'))
@@ -43,6 +72,8 @@ def main():
             try:
                 akar = corel.akar_bahan_erp(sambungan, corel.BAHAN_AI_BAWAAN)
                 jumlah = corel.sinkron_bahan_ai(sambungan, akar)
+                if args.cek_folder:
+                    jumlah += cek_folder_bersama(sambungan, akar)
             except Exception as error:
                 print('[bahan] Putaran gagal: ' + type(error).__name__, flush=True)
                 if not args.pantau:
