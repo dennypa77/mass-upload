@@ -1123,6 +1123,11 @@ def sinkron_bahan_ai(sambungan, akar, demo=False):
                       'nanti.'.format(folder, e.strerror or e))
             continue
         catatan = _baca_catatan(folder)
+        if catatan.get(sku, {}).get('job') == j['id'] and os.path.isfile(jalur):
+            # File dari pekerjaan ini sudah disimpan. Ulangi konfirmasi saja
+            # kalau permintaan sebelumnya gagal karena jaringan.
+            selesai_ids.append(j['id'])
+            continue
         if not keputusan_timpa(jalur, catatan.get(sku)):
             print('[bahan] {} dilewati: sudah diganti operator (tidak ditimpa)'.format(sku))
             selesai_ids.append(j['id'])
@@ -1153,8 +1158,11 @@ def sinkron_bahan_ai(sambungan, akar, demo=False):
                 print('[bahan] KURANG.txt {} gagal: {}'.format(folder, e))
     for i in range(0, len(selesai_ids), 50):
         potongan = ','.join(selesai_ids[i:i + 50])
-        erp.panggil(sambungan, 'PATCH', 'rnd_garapan_gambar?id=in.({})'.format(potongan),
-                    {'diunduh_at': waktu_iso()}, prefer='return=minimal')
+        kode, _ = erp.panggil(sambungan, 'PATCH',
+                              'rnd_garapan_gambar?id=in.({})&diunduh_at=is.null'.format(potongan),
+                              {'diunduh_at': waktu_iso()}, prefer='return=minimal')
+        if kode >= 300:
+            raise RuntimeError('Konfirmasi unduhan ke ERP gagal (HTTP {}).'.format(kode))
     if ditulis:
         print('[bahan] {} gambar AI diunduh ke {}'.format(ditulis, akar))
     return ditulis
